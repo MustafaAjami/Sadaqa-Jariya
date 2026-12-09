@@ -806,18 +806,26 @@ $('#seg').addEventListener('click',e=>{
 });
 
 /* ---------- audio ---------- */
-const aud=new Audio();aud.preload='auto';
-const pre=new Audio();pre.preload='auto';
+let aud=new Audio();aud.preload='auto';
+let pre=new Audio();pre.preload='auto';
 const audio={s:0,a:0,mode:'',state:'idle'};   // mode: 'ayah' (single) | 'run' (continues, turning pages)
 const audioUrl=(s,a)=>`https://everyayah.com/data/${state.reciter}/${p3(s)}${p3(a)}.mp3`;
 const reciterName=()=>(RECITERS.find(r=>r[0]===state.reciter)||RECITERS[0])[1];
-function startAyah(s,a,mode){
+function startAyah(s,a,mode,prepared=false){
   Object.assign(audio,{s,a,mode,state:'playing'});
-  aud.src=audioUrl(s,a);
+  if(!prepared)aud.src=audioUrl(s,a);
   const pr=aud.play();
-  if(pr&&pr.catch)pr.catch(err=>{if(err&&err.name==='AbortError')return;audioFail()});
+  if(pr&&pr.catch)pr.catch(err=>{if(err&&err.name==='AbortError')return;if(audio.state!=='idle')audioFail()});
   const n=mode==='run'?nextRef(s,a):null;
-  if(n)pre.src=audioUrl(n[0],n[1]);
+  if(n){
+    pre.pause();
+    pre.src=audioUrl(n[0],n[1]);
+    pre.load();
+  }else{
+    pre.pause();
+    pre.removeAttribute('src');
+    pre.load();
+  }
   followAudio();markPlaying();updateAudioUI();
 }
 function followAudio(){
@@ -836,7 +844,8 @@ function audioFail(){
   stopAudio();
 }
 function stopAudio(){
-  aud.pause();audio.state='idle';audio.mode='';
+  aud.pause();pre.pause();audio.state='idle';audio.mode='';
+  pre.removeAttribute('src');pre.load();
   markPlaying();updateAudioUI();
 }
 function togglePause(){
@@ -844,14 +853,26 @@ function togglePause(){
   else if(audio.state==='paused'){const pr=aud.play();if(pr&&pr.catch)pr.catch(audioFail);audio.state='playing'}
   updateAudioUI();
 }
-aud.addEventListener('ended',()=>{
+function onAudioEnded(e){
+  if(e.currentTarget!==aud||audio.state==='idle')return;
   if(audio.mode==='run'){
     const n=nextRef(audio.s,audio.a);
-    if(n){startAyah(n[0],n[1],'run');return}
+    if(n){
+      const endedPlayer=aud;
+      aud=pre;pre=endedPlayer;
+      startAyah(n[0],n[1],'run',true);
+      return;
+    }
   }
   stopAudio();
-});
-aud.addEventListener('error',()=>{if(audio.state!=='idle')audioFail()});
+}
+function onAudioError(e){
+  if(e.currentTarget===aud&&audio.state!=='idle')audioFail();
+}
+for(const player of [aud,pre]){
+  player.addEventListener('ended',onAudioEnded);
+  player.addEventListener('error',onAudioError);
+}
 function markPlaying(){
   $$('#pBody .ay.playing').forEach(e=>e.classList.remove('playing'));
   if(audio.state!=='idle'){const e=ayEl(audio.s,audio.a);if(e)e.classList.add('playing')}
